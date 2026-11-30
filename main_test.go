@@ -258,3 +258,43 @@ func TestPrune(t *testing.T) {
 		t.Fatal("prune with unknown argument should fail")
 	}
 }
+
+func TestRename(t *testing.T) {
+	dir := setup(t)
+	other := t.TempDir()
+	switchCmd(t, "add", dir, "old")
+	switchCmd(t, "add", other, "taken")
+
+	code, out, errOut := switchCmd(t, "rename", "old", "new")
+	if code != 0 || !strings.Contains(out, "Renamed old to new") {
+		t.Fatalf("rename: code %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	aliases, _ := loadAliases()
+	if _, ok := aliases["old"]; ok || aliases["new"] != dir {
+		t.Fatalf("after rename: %v", aliases)
+	}
+
+	// The short form works too.
+	if code, _, errOut := switchCmd(t, "mv", "new", "newer"); code != 0 {
+		t.Fatalf("mv: %s", errOut)
+	}
+
+	cases := map[string][]string{
+		"unknown old name":     {"rename", "nope", "x"},
+		"partial old name":     {"rename", "new", "x"}, // only "newer" exists; no partial matching
+		"new name taken":       {"rename", "newer", "taken"},
+		"same name":            {"rename", "newer", "newer"},
+		"reserved new name":    {"rename", "newer", "list"},
+		"invalid new name":     {"rename", "newer", "a/b"},
+		"wrong argument count": {"rename", "newer"},
+	}
+	for name, args := range cases {
+		if code, _, _ := switchCmd(t, args...); code == 0 {
+			t.Errorf("%s: expected failure", name)
+		}
+	}
+	aliases, _ = loadAliases()
+	if len(aliases) != 2 || aliases["newer"] != dir || aliases["taken"] != other {
+		t.Fatalf("failed renames changed aliases: %v", aliases)
+	}
+}

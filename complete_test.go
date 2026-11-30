@@ -31,12 +31,13 @@ func TestComplete(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{""}, "command:add command:list command:remove command:prune command:init alias:api alias:my-project alias:web alias:website"},
+		{[]string{""}, "command:add command:list command:remove command:rename command:prune command:init alias:api alias:my-project alias:web alias:website"},
 		{[]string{"we"}, "alias:web alias:website"},
 		{[]string{"web"}, "alias:web alias:website"}, // completion offers both, unlike switching
 		{[]string{"proj"}, "alias:my-project"},       // substring match
 		{[]string{"a"}, "command:add alias:api"},
 		{[]string{"rm", "w"}, "alias:web alias:website"},
+		{[]string{"rename", "proj"}, "alias:my-project"},
 		{[]string{"remove", ""}, "alias:api alias:my-project alias:web alias:website"},
 		{[]string{"init", "z"}, "value:zsh"},
 		{[]string{"prune", ""}, "value:--dry-run"},

@@ -21,6 +21,7 @@ Usage:
                               (a unique part of an alias works too, e.g. "sw" for "switch-cli")
   switch add <dir> <alias>    Register <dir> under <alias>
   switch remove <alias>       Remove an alias (also: rm)
+  switch rename <old> <new>   Rename an alias (also: mv)
   switch list                 List all aliases (also: ls)
   switch prune [--dry-run]    Remove aliases whose directory no longer exists
   switch init <bash|zsh>      Print the shell setup: the function that makes
@@ -39,6 +40,7 @@ var commands = []struct{ name, help string }{
 	{"add", "register a directory under an alias"},
 	{"list", "list aliases"},
 	{"remove", "remove an alias"},
+	{"rename", "rename an alias"},
 	{"prune", "remove aliases whose directory is gone"},
 	{"init", "print the shell setup"},
 }
@@ -46,7 +48,7 @@ var commands = []struct{ name, help string }{
 // subcommands are the words that can't be used as aliases: the commands
 // above plus their short forms. The shell function from "switch init"
 // passes these straight to the binary instead of treating them as aliases.
-var subcommands = []string{"add", "remove", "rm", "list", "ls", "prune", "init", "help", "__complete"}
+var subcommands = []string{"add", "remove", "rm", "rename", "mv", "list", "ls", "prune", "init", "help", "__complete"}
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -70,6 +72,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		err = cmdAdd(args[1:], stdout)
 	case "remove", "rm":
 		err = cmdRemove(args[1:], stdout)
+	case "rename", "mv":
+		err = cmdRename(args[1:], stdout)
 	case "list", "ls":
 		err = cmdList(args[1:], stdout)
 	case "prune":
@@ -146,6 +150,41 @@ func cmdRemove(args []string, stdout io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(stdout, "Removed %s\n", alias)
+	return nil
+}
+
+// cmdRename gives an alias a new name. Like remove, it needs the exact old
+// name, and it won't overwrite an alias that already has the new name.
+func cmdRename(args []string, stdout io.Writer) error {
+	if len(args) != 2 {
+		return errors.New("usage: switch rename <old> <new>")
+	}
+	oldName, newName := args[0], args[1]
+
+	if err := validateAlias(newName); err != nil {
+		return err
+	}
+	aliases, err := loadAliases()
+	if err != nil {
+		return err
+	}
+	dir, ok := aliases[oldName]
+	if !ok {
+		return fmt.Errorf("unknown alias %q", oldName)
+	}
+	if oldName == newName {
+		return fmt.Errorf("alias is already called %q", newName)
+	}
+	if existing, taken := aliases[newName]; taken {
+		return fmt.Errorf("alias %q already exists (-> %s); remove it first", newName, displayPath(existing))
+	}
+
+	delete(aliases, oldName)
+	aliases[newName] = dir
+	if err := saveAliases(aliases); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "Renamed %s to %s (-> %s)\n", oldName, newName, displayPath(dir))
 	return nil
 }
 
