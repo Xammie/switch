@@ -1,0 +1,125 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// switchCmd runs the CLI with an isolated config dir and returns exit code and output.
+func switchCmd(t *testing.T, args ...string) (int, string, string) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	code := run(args, &stdout, &stderr)
+	return code, stdout.String(), stderr.String()
+}
+
+func setup(t *testing.T) string {
+	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	return t.TempDir()
+}
+
+func TestAddResolveRemove(t *testing.T) {
+	dir := setup(t)
+
+	if code, _, errOut := switchCmd(t, "add", dir, "proj"); code != 0 {
+		t.Fatalf("add failed: %s", errOut)
+	}
+
+	code, out, _ := switchCmd(t, "proj")
+	if code != 0 || strings.TrimSpace(out) != dir {
+		t.Fatalf("resolve: got code %d, output %q, want %q", code, out, dir)
+	}
+
+	_, out, _ = switchCmd(t, "list")
+	if !strings.Contains(out, "proj") || !strings.Contains(out, dir) {
+		t.Fatalf("list output missing alias: %q", out)
+	}
+
+	if code, _, errOut := switchCmd(t, "remove", "proj"); code != 0 {
+		t.Fatalf("remove failed: %s", errOut)
+	}
+	if code, _, _ := switchCmd(t, "proj"); code == 0 {
+		t.Fatal("resolve succeeded after remove")
+	}
+}
+
+func TestAddStoresAbsolutePath(t *testing.T) {
+	dir := setup(t)
+	t.Chdir(filepath.Dir(dir))
+
+	switchCmd(t, "add", filepath.Base(dir), "rel")
+	_, out, _ := switchCmd(t, "rel")
+	if strings.TrimSpace(out) != dir {
+		t.Fatalf("got %q, want %q", strings.TrimSpace(out), dir)
+	}
+}
+
+func TestAddOverwrites(t *testing.T) {
+	dir1 := setup(t)
+	dir2 := t.TempDir()
+
+	switchCmd(t, "add", dir1, "x")
+	_, out, _ := switchCmd(t, "add", dir2, "x")
+	if !strings.HasPrefix(out, "Updated") {
+		t.Fatalf("expected update message, got %q", out)
+	}
+	_, out, _ = switchCmd(t, "x")
+	if strings.TrimSpace(out) != dir2 {
+		t.Fatalf("got %q, want %q", out, dir2)
+	}
+}
+
+func TestAddRejects(t *testing.T) {
+	dir := setup(t)
+	file := filepath.Join(dir, "file.txt")
+	os.WriteFile(file, nil, 0o644)
+
+	cases := map[string][]string{
+		"missing dir":     {"add", filepath.Join(dir, "nope"), "a"},
+		"file, not dir":   {"add", file, "a"},
+		"reserved alias":  {"add", dir, "list"},
+		"dash alias":      {"add", dir, "-x"},
+		"slash alias":     {"add", dir, "a/b"},
+		"wrong arg count": {"add", dir},
+	}
+	for name, args := range cases {
+		if code, _, _ := switchCmd(t, args...); code == 0 {
+			t.Errorf("%s: expected failure", name)
+		}
+	}
+}
+
+func TestResolveUnknownAndDeletedDir(t *testing.T) {
+	dir := setup(t)
+
+	if code, _, errOut := switchCmd(t, "nope"); code == 0 || !strings.Contains(errOut, "unknown alias") {
+		t.Fatalf("unknown alias: code %d, stderr %q", code, errOut)
+	}
+
+	gone := filepath.Join(dir, "gone")
+	os.Mkdir(gone, 0o755)
+	switchCmd(t, "add", gone, "gone")
+	os.Remove(gone)
+	if code, _, errOut := switchCmd(t, "gone"); code == 0 || !strings.Contains(errOut, "no longer exists") {
+		t.Fatalf("deleted dir: code %d, stderr %q", code, errOut)
+	}
+}
+
+func TestInit(t *testing.T) {
+	code, out, _ := switchCmd(t, "init", "zsh")
+	if code != 0 || !strings.Contains(out, "builtin cd") {
+		t.Fatalf("init zsh: code %d, output %q", code, out)
+	}
+	for _, sub := range subcommands {
+		if !strings.Contains(out, sub) {
+			t.Errorf("shell function doesn't pass through %q", sub)
+		}
+	}
+	if code, _, _ := switchCmd(t, "init", "fish"); code == 0 {
+		t.Fatal("expected unsupported shell to fail")
+	}
+}
