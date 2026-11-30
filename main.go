@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,6 +22,7 @@ Usage:
   switch add <dir> <alias>    Register <dir> under <alias>
   switch remove <alias>       Remove an alias (also: rm)
   switch list                 List all aliases (also: ls)
+  switch prune [--dry-run]    Remove aliases whose directory no longer exists
   switch init <bash|zsh>      Print the shell setup: the function that makes
                               "switch <alias>" cd, plus tab completion
   switch --version            Print the version
@@ -37,13 +39,14 @@ var commands = []struct{ name, help string }{
 	{"add", "register a directory under an alias"},
 	{"list", "list aliases"},
 	{"remove", "remove an alias"},
+	{"prune", "remove aliases whose directory is gone"},
 	{"init", "print the shell setup"},
 }
 
 // subcommands are the words that can't be used as aliases: the commands
 // above plus their short forms. The shell function from "switch init"
 // passes these straight to the binary instead of treating them as aliases.
-var subcommands = []string{"add", "remove", "rm", "list", "ls", "init", "help", "__complete"}
+var subcommands = []string{"add", "remove", "rm", "list", "ls", "prune", "init", "help", "__complete"}
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -69,6 +72,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		err = cmdRemove(args[1:], stdout)
 	case "list", "ls":
 		err = cmdList(args[1:], stdout)
+	case "prune":
+		err = cmdPrune(args[1:], stdout)
 	case "init":
 		err = cmdInit(args[1:], stdout)
 	case "__complete":
@@ -163,6 +168,62 @@ func cmdList(args []string, stdout io.Writer) error {
 	}
 	slices.Sort(names)
 	return writeAliasTable(stdout, aliases, names, "")
+}
+
+// cmdPrune removes aliases whose directory no longer exists.
+// With --dry-run it only shows what would be removed.
+func cmdPrune(args []string, stdout io.Writer) error {
+	dryRun := false
+	switch {
+	case len(args) == 0:
+	case len(args) == 1 && (args[0] == "--dry-run" || args[0] == "-n"):
+		dryRun = true
+	default:
+		return errors.New("usage: switch prune [--dry-run]")
+	}
+
+	aliases, err := loadAliases()
+	if err != nil {
+		return err
+	}
+	var gone []string
+	for name, dir := range aliases {
+		if isMissingDir(dir) {
+			gone = append(gone, name)
+		}
+	}
+	if len(gone) == 0 {
+		fmt.Fprintln(stdout, "Nothing to prune: every alias points to an existing directory.")
+		return nil
+	}
+	slices.Sort(gone)
+
+	if dryRun {
+		fmt.Fprintln(stdout, "Would remove:")
+		return writeAliasTable(stdout, aliases, gone, "  ")
+	}
+
+	removed := map[string]string{}
+	for _, name := range gone {
+		removed[name] = aliases[name]
+		delete(aliases, name)
+	}
+	if err := saveAliases(aliases); err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, "Removed:")
+	return writeAliasTable(stdout, removed, gone, "  ")
+}
+
+// isMissingDir reports whether dir is definitely gone: it doesn't exist or
+// is no longer a directory. Other errors, such as no permission to look,
+// don't count, so prune never removes an alias it isn't sure about.
+func isMissingDir(dir string) bool {
+	info, err := os.Stat(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	return err == nil && !info.IsDir()
 }
 
 // cmdResolve prints the directory for an alias. The shell function from

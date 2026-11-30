@@ -31,7 +31,7 @@ func TestComplete(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{""}, "command:add command:list command:remove command:init alias:api alias:my-project alias:web alias:website"},
+		{[]string{""}, "command:add command:list command:remove command:prune command:init alias:api alias:my-project alias:web alias:website"},
 		{[]string{"we"}, "alias:web alias:website"},
 		{[]string{"web"}, "alias:web alias:website"}, // completion offers both, unlike switching
 		{[]string{"proj"}, "alias:my-project"},       // substring match
@@ -39,6 +39,7 @@ func TestComplete(t *testing.T) {
 		{[]string{"rm", "w"}, "alias:web alias:website"},
 		{[]string{"remove", ""}, "alias:api alias:my-project alias:web alias:website"},
 		{[]string{"init", "z"}, "value:zsh"},
+		{[]string{"prune", ""}, "value:--dry-run"},
 		{[]string{"add", "x"}, ""}, // directories are completed by the shell
 		{[]string{"web", "x"}, ""}, // nothing after an alias
 		{[]string{"nope"}, ""},

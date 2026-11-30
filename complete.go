@@ -55,6 +55,10 @@ func cmdComplete(args []string, stdout io.Writer) error {
 					emit("value", sh, "")
 				}
 			}
+		case "prune":
+			if strings.HasPrefix("--dry-run", current) {
+				emit("value", "--dry-run", "")
+			}
 		}
 	}
 	return nil

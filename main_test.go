@@ -216,3 +216,45 @@ func TestOutputUsesTilde(t *testing.T) {
 		t.Errorf("resolve output = %q, want %q", out, proj)
 	}
 }
+
+func TestPrune(t *testing.T) {
+	dir := setup(t)
+	keep := filepath.Join(dir, "keep")
+	gone := filepath.Join(dir, "gone")
+	alsoGone := filepath.Join(dir, "also-gone")
+	for _, d := range []string{keep, gone, alsoGone} {
+		os.Mkdir(d, 0o755)
+	}
+	switchCmd(t, "add", keep, "keep")
+	switchCmd(t, "add", gone, "gone")
+	switchCmd(t, "add", alsoGone, "also-gone")
+	os.Remove(gone)
+	os.Remove(alsoGone)
+	os.WriteFile(alsoGone, nil, 0o644) // replaced by a file: no longer a directory
+
+	// A dry run reports but keeps everything.
+	code, out, _ := switchCmd(t, "prune", "--dry-run")
+	if code != 0 || !strings.Contains(out, "Would remove") || !strings.Contains(out, "gone") {
+		t.Fatalf("dry run: code %d, output %q", code, out)
+	}
+	if aliases, _ := loadAliases(); len(aliases) != 3 {
+		t.Fatalf("dry run changed aliases: %v", aliases)
+	}
+
+	code, out, _ = switchCmd(t, "prune")
+	if code != 0 || !strings.Contains(out, "also-gone") || !strings.Contains(out, gone) || strings.Contains(out, "keep") {
+		t.Fatalf("prune: code %d, output %q", code, out)
+	}
+	aliases, _ := loadAliases()
+	if len(aliases) != 1 || aliases["keep"] != keep {
+		t.Fatalf("after prune: %v", aliases)
+	}
+
+	_, out, _ = switchCmd(t, "prune")
+	if !strings.Contains(out, "Nothing to prune") {
+		t.Fatalf("second prune: %q", out)
+	}
+	if code, _, _ := switchCmd(t, "prune", "extra"); code == 0 {
+		t.Fatal("prune with unknown argument should fail")
+	}
+}
