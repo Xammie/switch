@@ -47,7 +47,7 @@ func cmdComplete(args []string, stdout io.Writer) error {
 
 	case len(before) == 1:
 		switch before[0] {
-		case "remove", "rm", "rename", "mv":
+		case "remove", "rm", "rename", "mv", "list", "ls":
 			return emitAliases()
 		case "init":
 			for _, sh := range []string{"bash", "zsh"} {

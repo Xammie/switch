@@ -298,3 +298,40 @@ func TestRename(t *testing.T) {
 		t.Fatalf("failed renames changed aliases: %v", aliases)
 	}
 }
+
+func TestListFilter(t *testing.T) {
+	dir := setup(t)
+	for _, alias := range []string{"web", "website", "MyWebApp", "api"} {
+		switchCmd(t, "add", dir, alias)
+	}
+	names := func(out string) string {
+		var got []string
+		for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+			got = append(got, strings.Fields(line)[0])
+		}
+		return strings.Join(got, " ")
+	}
+
+	cases := map[string]string{
+		"web": "MyWebApp web website", // contains, ignoring case; an exact match doesn't hide others
+		"API": "api",
+		"app": "MyWebApp",
+		"":    "MyWebApp api web website",
+	}
+	for filter, want := range cases {
+		code, out, errOut := switchCmd(t, "list", filter)
+		if code != 0 || names(out) != want {
+			t.Errorf("list %q: code %d, got %q, want %q (stderr %q)", filter, code, names(out), want, errOut)
+		}
+	}
+
+	if _, out, _ := switchCmd(t, "ls", "site"); names(out) != "website" {
+		t.Errorf("ls site: got %q", out)
+	}
+	if code, _, errOut := switchCmd(t, "list", "zzz"); code == 0 || !strings.Contains(errOut, `no aliases match "zzz"`) {
+		t.Errorf("no match: code %d, stderr %q", code, errOut)
+	}
+	if code, _, _ := switchCmd(t, "list", "a", "b"); code == 0 {
+		t.Error("list with two filters should fail")
+	}
+}

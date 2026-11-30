@@ -22,7 +22,7 @@ Usage:
   switch add <dir> <alias>    Register <dir> under <alias>
   switch remove <alias>       Remove an alias (also: rm)
   switch rename <old> <new>   Rename an alias (also: mv)
-  switch list                 List all aliases (also: ls)
+  switch list [filter]        List aliases, or only those containing filter (also: ls)
   switch prune [--dry-run]    Remove aliases whose directory no longer exists
   switch init <bash|zsh>      Print the shell setup: the function that makes
                               "switch <alias>" cd, plus tab completion
@@ -38,7 +38,7 @@ after oh-my-zsh or compinit is loaded so tab completion works:
 // commands are the subcommands offered by tab completion.
 var commands = []struct{ name, help string }{
 	{"add", "register a directory under an alias"},
-	{"list", "list aliases"},
+	{"list", "list aliases, optionally filtered"},
 	{"remove", "remove an alias"},
 	{"rename", "rename an alias"},
 	{"prune", "remove aliases whose directory is gone"},
@@ -188,9 +188,11 @@ func cmdRename(args []string, stdout io.Writer) error {
 	return nil
 }
 
+// cmdList prints aliases and their directories. With a filter it shows only
+// the aliases whose name contains it, ignoring case.
 func cmdList(args []string, stdout io.Writer) error {
-	if len(args) != 0 {
-		return errors.New("usage: switch list")
+	if len(args) > 1 {
+		return errors.New("usage: switch list [filter]")
 	}
 	aliases, err := loadAliases()
 	if err != nil {
@@ -201,9 +203,18 @@ func cmdList(args []string, stdout io.Writer) error {
 		return nil
 	}
 
-	names := make([]string, 0, len(aliases))
+	filter := ""
+	if len(args) == 1 {
+		filter = strings.ToLower(args[0])
+	}
+	var names []string
 	for name := range aliases {
-		names = append(names, name)
+		if strings.Contains(strings.ToLower(name), filter) {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return fmt.Errorf("no aliases match %q", args[0])
 	}
 	slices.Sort(names)
 	return writeAliasTable(stdout, aliases, names, "")

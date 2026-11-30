@@ -38,6 +38,7 @@ func TestComplete(t *testing.T) {
 		{[]string{"a"}, "command:add alias:api"},
 		{[]string{"rm", "w"}, "alias:web alias:website"},
 		{[]string{"rename", "proj"}, "alias:my-project"},
+		{[]string{"list", "site"}, "alias:website"},
 		{[]string{"remove", ""}, "alias:api alias:my-project alias:web alias:website"},
 		{[]string{"init", "z"}, "value:zsh"},
 		{[]string{"prune", ""}, "value:--dry-run"},
