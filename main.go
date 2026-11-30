@@ -103,9 +103,9 @@ func cmdAdd(args []string, stdout io.Writer) error {
 	}
 
 	if existed && old != abs {
-		fmt.Fprintf(stdout, "Updated %s -> %s (was %s)\n", alias, abs, old)
+		fmt.Fprintf(stdout, "Updated %s -> %s (was %s)\n", alias, displayPath(abs), displayPath(old))
 	} else {
-		fmt.Fprintf(stdout, "Added %s -> %s\n", alias, abs)
+		fmt.Fprintf(stdout, "Added %s -> %s\n", alias, displayPath(abs))
 	}
 	return nil
 }
@@ -177,7 +177,7 @@ func cmdResolve(args []string, stdout, stderr io.Writer) error {
 	alias := matches[0]
 	dir := aliases[alias]
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		return fmt.Errorf("alias %q points to %s, which no longer exists", alias, dir)
+		return fmt.Errorf("alias %q points to %s, which no longer exists", alias, displayPath(dir))
 	}
 
 	fmt.Fprintln(stdout, dir)
@@ -224,9 +224,27 @@ func matchAliases(aliases map[string]string, query string) []string {
 func writeAliasTable(w io.Writer, aliases map[string]string, names []string, indent string) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	for _, name := range names {
-		fmt.Fprintf(tw, "%s%s\t%s\n", indent, name, aliases[name])
+		fmt.Fprintf(tw, "%s%s\t%s\n", indent, name, displayPath(aliases[name]))
 	}
 	return tw.Flush()
+}
+
+// displayPath shortens a path inside the home directory to start with "~",
+// e.g. /Users/max/project-a becomes ~/project-a. It's for showing paths to
+// people only; aliases are stored and resolved as full paths.
+func displayPath(path string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return path
+	}
+	home = filepath.Clean(home)
+	if path == home {
+		return "~"
+	}
+	if rest, ok := strings.CutPrefix(path, home+string(filepath.Separator)); ok {
+		return "~" + string(filepath.Separator) + rest
+	}
+	return path
 }
 
 func validateAlias(alias string) error {

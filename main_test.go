@@ -178,3 +178,41 @@ func TestResolvePartial(t *testing.T) {
 		}
 	}
 }
+
+func TestDisplayPath(t *testing.T) {
+	t.Setenv("HOME", "/Users/max")
+	cases := map[string]string{
+		"/Users/max":             "~",
+		"/Users/max/project-a":   "~/project-a",
+		"/Users/max/a/b":         "~/a/b",
+		"/Users/maxwell/project": "/Users/maxwell/project", // only whole path segments match
+		"/opt/project":           "/opt/project",
+	}
+	for in, want := range cases {
+		if got := displayPath(in); got != want {
+			t.Errorf("displayPath(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestOutputUsesTilde(t *testing.T) {
+	setup(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	proj := filepath.Join(home, "project-a")
+	os.Mkdir(proj, 0o755)
+
+	_, out, _ := switchCmd(t, "add", proj, "a")
+	if !strings.Contains(out, "~/project-a") {
+		t.Errorf("add output not shortened: %q", out)
+	}
+	_, out, _ = switchCmd(t, "list")
+	if !strings.Contains(out, "~/project-a") || strings.Contains(out, home) {
+		t.Errorf("list output not shortened: %q", out)
+	}
+	// The resolved path must stay absolute so the shell can cd into it.
+	_, out, _ = switchCmd(t, "a")
+	if strings.TrimSpace(out) != proj {
+		t.Errorf("resolve output = %q, want %q", out, proj)
+	}
+}
