@@ -21,18 +21,29 @@ Usage:
   switch add <dir> <alias>    Register <dir> under <alias>
   switch remove <alias>       Remove an alias (also: rm)
   switch list                 List all aliases (also: ls)
-  switch init <bash|zsh>      Print the shell function that makes "switch <alias>" cd
+  switch init <bash|zsh>      Print the shell setup: the function that makes
+                              "switch <alias>" cd, plus tab completion
   switch --version            Print the version
 
 A program can't change your shell's directory by itself, so "switch <alias>"
-needs a small shell function. Add this line to your ~/.zshrc (or ~/.bashrc):
+needs a small shell function. Add this line to your ~/.zshrc (or ~/.bashrc),
+after oh-my-zsh or compinit is loaded so tab completion works:
 
   eval "$(switch init zsh)"
 `
 
-// subcommands are the words that can't be used as aliases.
-// The shell function from "switch init" uses this list too.
-var subcommands = []string{"add", "remove", "rm", "list", "ls", "init", "help"}
+// commands are the subcommands offered by tab completion.
+var commands = []struct{ name, help string }{
+	{"add", "register a directory under an alias"},
+	{"list", "list aliases"},
+	{"remove", "remove an alias"},
+	{"init", "print the shell setup"},
+}
+
+// subcommands are the words that can't be used as aliases: the commands
+// above plus their short forms. The shell function from "switch init"
+// passes these straight to the binary instead of treating them as aliases.
+var subcommands = []string{"add", "remove", "rm", "list", "ls", "init", "help", "__complete"}
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -60,6 +71,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		err = cmdList(args[1:], stdout)
 	case "init":
 		err = cmdInit(args[1:], stdout)
+	case "__complete":
+		err = cmdComplete(args[1:], stdout)
 	default:
 		err = cmdResolve(args, stdout, stderr)
 	}
@@ -199,7 +212,13 @@ func matchAliases(aliases map[string]string, query string) []string {
 	if _, ok := aliases[query]; ok {
 		return []string{query}
 	}
+	return filterAliases(aliases, query)
+}
 
+// filterAliases returns the aliases that start with query, or if none do,
+// those that contain it (both ignoring case), sorted by name.
+// An empty query returns every alias.
+func filterAliases(aliases map[string]string, query string) []string {
 	q := strings.ToLower(query)
 	var prefix, contains []string
 	for name := range aliases {
