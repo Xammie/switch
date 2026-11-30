@@ -17,6 +17,7 @@ const usage = `switch - jump to directories by alias
 
 Usage:
   switch <alias>              Go to the directory registered as <alias>
+                              (a unique part of an alias works too, e.g. "sw" for "switch-cli")
   switch add <dir> <alias>    Register <dir> under <alias>
   switch remove <alias>       Remove an alias (also: rm)
   switch list                 List all aliases (also: ls)
@@ -148,12 +149,7 @@ func cmdList(args []string, stdout io.Writer) error {
 		names = append(names, name)
 	}
 	slices.Sort(names)
-
-	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-	for _, name := range names {
-		fmt.Fprintf(tw, "%s\t%s\n", name, aliases[name])
-	}
-	return tw.Flush()
+	return writeAliasTable(stdout, aliases, names, "")
 }
 
 // cmdResolve prints the directory for an alias. The shell function from
@@ -162,16 +158,24 @@ func cmdResolve(args []string, stdout, stderr io.Writer) error {
 	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
 		return fmt.Errorf("unknown command %q (see: switch --help)", strings.Join(args, " "))
 	}
-	alias := args[0]
+	query := args[0]
 
 	aliases, err := loadAliases()
 	if err != nil {
 		return err
 	}
-	dir, ok := aliases[alias]
-	if !ok {
-		return fmt.Errorf("unknown alias %q (see: switch list)", alias)
+	matches := matchAliases(aliases, query)
+	switch len(matches) {
+	case 0:
+		return fmt.Errorf("unknown alias %q (see: switch list)", query)
+	case 1:
+	default:
+		var options strings.Builder
+		writeAliasTable(&options, aliases, matches, "  ")
+		return fmt.Errorf("%q matches more than one alias:\n%s", query, strings.TrimRight(options.String(), "\n"))
 	}
+	alias := matches[0]
+	dir := aliases[alias]
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 		return fmt.Errorf("alias %q points to %s, which no longer exists", alias, dir)
 	}
@@ -182,6 +186,47 @@ func cmdResolve(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintln(stderr, `  eval "$(switch init zsh)"`)
 	}
 	return nil
+}
+
+// matchAliases finds the aliases that query refers to, trying in order:
+//  1. an exact match
+//  2. aliases that start with query (ignoring case)
+//  3. aliases that contain query (ignoring case)
+//
+// It returns the matches from the first step that finds any, sorted by name.
+// One result means a unique match; more than one means query is ambiguous.
+func matchAliases(aliases map[string]string, query string) []string {
+	if _, ok := aliases[query]; ok {
+		return []string{query}
+	}
+
+	q := strings.ToLower(query)
+	var prefix, contains []string
+	for name := range aliases {
+		lower := strings.ToLower(name)
+		switch {
+		case strings.HasPrefix(lower, q):
+			prefix = append(prefix, name)
+		case strings.Contains(lower, q):
+			contains = append(contains, name)
+		}
+	}
+
+	matches := prefix
+	if len(matches) == 0 {
+		matches = contains
+	}
+	slices.Sort(matches)
+	return matches
+}
+
+// writeAliasTable writes the given aliases and their directories as aligned columns.
+func writeAliasTable(w io.Writer, aliases map[string]string, names []string, indent string) error {
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	for _, name := range names {
+		fmt.Fprintf(tw, "%s%s\t%s\n", indent, name, aliases[name])
+	}
+	return tw.Flush()
 }
 
 func validateAlias(alias string) error {

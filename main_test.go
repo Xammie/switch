@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -121,5 +122,59 @@ func TestInit(t *testing.T) {
 	}
 	if code, _, _ := switchCmd(t, "init", "fish"); code == 0 {
 		t.Fatal("expected unsupported shell to fail")
+	}
+}
+
+func TestMatchAliases(t *testing.T) {
+	aliases := map[string]string{
+		"api":       "/a",
+		"api-gw":    "/b",
+		"web":       "/c",
+		"website":   "/d",
+		"MyProject": "/e",
+		"old-proj":  "/f",
+		"blog":      "/g",
+	}
+	cases := []struct {
+		query string
+		want  []string
+	}{
+		{"api", []string{"api"}},                    // exact match wins over prefix "api-gw"
+		{"api-", []string{"api-gw"}},                // unique prefix
+		{"webs", []string{"website"}},               // unique prefix
+		{"we", []string{"web", "website"}},          // ambiguous prefix
+		{"myp", []string{"MyProject"}},              // case-insensitive
+		{"proj", []string{"MyProject", "old-proj"}}, // ambiguous substring
+		{"log", []string{"blog"}},                   // unique substring
+		{"b", []string{"blog"}},                     // prefix beats substring ("api-gw", "web", "website")
+		{"zzz", nil},                                // no match
+	}
+	for _, c := range cases {
+		got := matchAliases(aliases, c.query)
+		if !slices.Equal(got, c.want) {
+			t.Errorf("matchAliases(%q) = %v, want %v", c.query, got, c.want)
+		}
+	}
+}
+
+func TestResolvePartial(t *testing.T) {
+	dir := setup(t)
+	other := t.TempDir()
+	switchCmd(t, "add", dir, "project-one")
+	switchCmd(t, "add", other, "project-two")
+
+	code, out, _ := switchCmd(t, "one")
+	if code != 0 || strings.TrimSpace(out) != dir {
+		t.Fatalf("unique partial: code %d, output %q, want %q", code, out, dir)
+	}
+
+	code, out, errOut := switchCmd(t, "proj")
+	if code == 0 || out != "" {
+		t.Fatalf("ambiguous: expected failure with no stdout, got code %d, stdout %q", code, out)
+	}
+	for _, want := range []string{"more than one alias", "project-one", "project-two", dir, other} {
+		if !strings.Contains(errOut, want) {
+			t.Errorf("ambiguous stderr missing %q:\n%s", want, errOut)
+		}
 	}
 }
