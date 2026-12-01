@@ -12,7 +12,7 @@ import (
 	"text/tabwriter"
 )
 
-const version = "0.2.0"
+const version = "1.0.0"
 
 const usage = `switch - jump to directories by alias
 
