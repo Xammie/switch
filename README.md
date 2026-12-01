@@ -201,3 +201,7 @@ go run . --help      # try a change without installing it
 ```
 
 Issues and pull requests are welcome.
+
+## License
+
+switch is released under the [MIT License](LICENSE).
